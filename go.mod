@@ -1,3 +1,3 @@
-module github.com/hanzoai/thinking
+module hanzo.ai/thinking
 
 go 1.27.1
