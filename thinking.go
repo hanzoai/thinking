@@ -18,11 +18,12 @@ package thinking
 type Depth int
 
 const (
-	Off  Depth = iota // don't think — the instant path
-	Low               // light
-	Mid               // moderate
-	High              // hard
-	Max               // hardest
+	Off     Depth = iota // don't think — the instant path
+	Minimal              // minimal
+	Low                  // light
+	Mid                  // moderate
+	High                 // hard
+	Max                  // hardest
 )
 
 // deep is the token budget at or above which a request is the hardest tier — Claude
@@ -47,10 +48,12 @@ func Budget(tokens int) Depth {
 	}
 }
 
-// Effort folds an OpenAI reasoning_effort ordinal into a Depth. An unknown or empty
-// value is Off.
+// Effort folds an OpenAI reasoning_effort ordinal into a Depth. "none", "off",
+// empty, or unknown values map to Off.
 func Effort(ordinal string) Depth {
-	switch ordinal {
+	switch lower(ordinal) {
+	case "minimal":
+		return Minimal
 	case "low":
 		return Low
 	case "medium":
@@ -73,8 +76,8 @@ func (d Depth) On() bool { return d > Off }
 type Vocab string
 
 const (
-	GLM    Vocab = "glm"    // reasoning_effort ∈ {none, high, max}: GLM-5.*, DeepSeek V4, the DO-AI default (reasons unless told none)
-	OpenAI Vocab = "openai" // reasoning_effort ∈ {low, medium, high}: o-series
+	GLM    Vocab = "glm"    // reasoning_effort ∈ {none, minimal, low, medium, high, max}: GLM-5.*, DeepSeek V4, OpenRouter/DO-AI default (reasons unless told none)
+	OpenAI Vocab = "openai" // reasoning_effort ∈ {minimal, low, medium, high}: GPT-5 / o-series
 	Qwen   Vocab = "qwen"   // enable_thinking gate (defaults off upstream)
 	Zen    Vocab = "zen"    // enable_thinking gate (defaults on; Off actively disables thinking)
 	Kimi   Vocab = "kimi"   // a thinking object {type, preserve_thinking}
@@ -139,14 +142,17 @@ func (d Depth) Fields(v Vocab) map[string]any {
 }
 
 // ordinal folds the depth to a reasoning_effort value valid for an ordinal
-// vocabulary (GLM or OpenAI). GLM reasons by default, so Off maps to "none" (silence the
-// preamble) and it has no low/medium — Low/Mid/High coerce up to "high", Max to "max".
-// OpenAI's o-series reasons only when asked, so Off maps to "" (no field); it has
-// {low,medium,high} and no "max", so Max coerces down to "high".
+// vocabulary (GLM or OpenAI). GLM/OpenRouter upstreams reason by default, so Off maps
+// to "none" (silence the preamble) and every non-zero tier preserves its exact ordinal
+// ({minimal, low, medium, high, max}) — never coercing low/medium up to high.
+// OpenAI's o-series/GPT-5 reasons only when asked, so Off maps to "" (no field); it has
+// {minimal, low, medium, high} and no "max", so Max coerces down to "high".
 func (d Depth) ordinal(v Vocab) string {
 	switch v {
 	case OpenAI:
 		switch d {
+		case Minimal:
+			return "minimal"
 		case Low:
 			return "low"
 		case Mid:
@@ -157,7 +163,7 @@ func (d Depth) ordinal(v Vocab) string {
 	case GLM:
 		switch d {
 		case Off:
-			// GLM-family upstreams on DO-AI (glm-5.*, deepseek-*, minimax-*, …)
+			// GLM-family upstreams on DO-AI/OpenRouter (glm-5.*, deepseek-*, minimax-*, …)
 			// REASON BY DEFAULT: sending no reasoning_effort makes them emit a long
 			// content:null reasoning stream before any answer token, which a plain
 			// OpenAI client renders as an empty completion. Off means "instant path",
@@ -165,7 +171,13 @@ func (d Depth) ordinal(v Vocab) string {
 			// preamble and streams the answer immediately. (Verified against DO-AI:
 			// glm-5.2/deepseek-v4-pro honor "none" and emit zero reasoning chunks.)
 			return "none"
-		case Low, Mid, High:
+		case Minimal:
+			return "minimal"
+		case Low:
+			return "low"
+		case Mid:
+			return "medium"
+		case High:
 			return "high"
 		case Max:
 			return "max"

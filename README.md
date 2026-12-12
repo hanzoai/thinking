@@ -31,12 +31,12 @@ sole writer and no field leaks across a vocabulary boundary.
 
 | Vocab    | upstreams                                   | control                                   |
 |----------|---------------------------------------------|-------------------------------------------|
-| `GLM`    | GLM-5.\*, DeepSeek V4, the DO-AI default     | `reasoning_effort ∈ {high, max}`          |
-| `OpenAI` | o-series                                     | `reasoning_effort ∈ {low, medium, high}`  |
+| `GLM`    | GLM-5.\*, DeepSeek V4, the DO-AI/OpenRouter default | `reasoning_effort ∈ {none, minimal, low, medium, high, max}` |
+| `OpenAI` | GPT-5 / o-series                                     | `reasoning_effort ∈ {minimal, low, medium, high}`            |
 | `Qwen`   | Qwen 3.\*                                     | `enable_thinking` gate                    |
 | `Kimi`   | Kimi K2.\*                                    | `thinking` object (`preserve_thinking`)   |
 
-The fold is total and monotone — deeper in, harder out — and lossy where a
-vocabulary is coarser (GLM has no low/medium; OpenAI has no max).
+The fold is total and monotone — deeper in, harder out — and lossy only where a
+vocabulary is coarser (OpenAI has no max; gate-based upstreams fold to on/off).
 
 Licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option — per HIP-0137.
