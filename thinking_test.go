@@ -4,6 +4,7 @@ package thinking
 
 import (
 	"encoding/json"
+	"sync"
 	"testing"
 )
 
@@ -23,6 +24,10 @@ func TestConstructors(t *testing.T) {
 		{"budget 16k → max", Budget(16384), Max},
 		{"budget 32k → max", Budget(32000), Max},
 		{"effort '' → off", Effort(""), Off},
+		{"effort none → off", Effort("none"), Off},
+		{"effort off → off", Effort("off"), Off},
+		{"effort minimal", Effort("minimal"), Minimal},
+		{"effort MINIMAL (case-insensitive)", Effort("MINIMAL"), Minimal},
 		{"effort low", Effort("low"), Low},
 		{"effort medium → mid", Effort("medium"), Mid},
 		{"effort high", Effort("high"), High},
@@ -59,8 +64,9 @@ func TestOf(t *testing.T) {
 	}
 }
 
-// The reasoning_effort ordinal projection: GLM has only {high,max}; OpenAI has
-// {low,medium,high} and no max.
+// The reasoning_effort ordinal projection: GLM preserves {none, minimal, low, medium,
+// high, max} (never coercing low/medium up to high); OpenAI has {minimal, low, medium,
+// high} and no max (Max coerces down to high, Off writes no field).
 func TestOrdinal(t *testing.T) {
 	cases := []struct {
 		depth Depth
@@ -68,11 +74,13 @@ func TestOrdinal(t *testing.T) {
 		want  string
 	}{
 		{Off, GLM, "none"}, // GLM reasons by default; Off must send none to silence it
-		{Low, GLM, "high"}, // GLM coerces sub-max up to high
-		{Mid, GLM, "high"},
+		{Minimal, GLM, "minimal"},
+		{Low, GLM, "low"},
+		{Mid, GLM, "medium"},
 		{High, GLM, "high"},
 		{Max, GLM, "max"},
 		{Off, OpenAI, ""}, // OpenAI reasons only when asked; Off writes no field
+		{Minimal, OpenAI, "minimal"},
 		{Low, OpenAI, "low"},
 		{Mid, OpenAI, "medium"},
 		{High, OpenAI, "high"},
@@ -136,9 +144,77 @@ func TestOn(t *testing.T) {
 	if Off.On() {
 		t.Error("Off.On() = true, want false")
 	}
-	for _, d := range []Depth{Low, Mid, High, Max} {
+	for _, d := range []Depth{Minimal, Low, Mid, High, Max} {
 		if !d.On() {
 			t.Errorf("%d.On() = false, want true", d)
 		}
 	}
+}
+
+// End-to-end round-trip for every OpenAI effort string across GLM and OpenAI
+// vocabularies, plus concurrent race-safety verification.
+func TestEffortRoundTripAllLevels(t *testing.T) {
+	cases := []struct {
+		effort   string
+		depth    Depth
+		glmWire  string
+		oaiWire  string
+		zenOn    bool
+		qwenOn   bool
+		kimiPres bool
+	}{
+		{"none", Off, "none", "", false, false, false},
+		{"minimal", Minimal, "minimal", "minimal", true, true, false},
+		{"low", Low, "low", "low", true, true, false},
+		{"medium", Mid, "medium", "medium", true, true, false},
+		{"high", High, "high", "high", true, true, false},
+		{"max", Max, "max", "high", true, true, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.effort, func(t *testing.T) {
+			d := Effort(tc.effort)
+			if d != tc.depth {
+				t.Fatalf("Effort(%q) = %d, want %d", tc.effort, d, tc.depth)
+			}
+			if got, _ := d.Fields(GLM)["reasoning_effort"].(string); got != tc.glmWire {
+				t.Errorf("GLM reasoning_effort for %q = %q, want %q", tc.effort, got, tc.glmWire)
+			}
+			if got, _ := d.Fields(OpenAI)["reasoning_effort"].(string); got != tc.oaiWire {
+				t.Errorf("OpenAI reasoning_effort for %q = %q, want %q", tc.effort, got, tc.oaiWire)
+			}
+			if got, _ := d.Fields(Zen)["enable_thinking"].(bool); got != tc.zenOn {
+				t.Errorf("Zen enable_thinking for %q = %v, want %v", tc.effort, got, tc.zenOn)
+			}
+			_, qwenHas := d.Fields(Qwen)["enable_thinking"]
+			if qwenHas != tc.qwenOn {
+				t.Errorf("Qwen enable_thinking present for %q = %v, want %v", tc.effort, qwenHas, tc.qwenOn)
+			}
+			if kimi, ok := d.Fields(Kimi)["thinking"].(map[string]any); ok {
+				_, hasPres := kimi["preserve_thinking"]
+				if hasPres != tc.kimiPres {
+					t.Errorf("Kimi preserve_thinking for %q = %v, want %v", tc.effort, hasPres, tc.kimiPres)
+				}
+			} else if tc.depth.On() {
+				t.Errorf("Kimi thinking missing for %q", tc.effort)
+			}
+		})
+	}
+
+	// Concurrent read/projection safety under -race.
+	var wg sync.WaitGroup
+	efforts := []string{"none", "minimal", "low", "medium", "high", "max"}
+	models := []string{"moonshotai/kimi-k3.1-pro", "z-ai/glm-5.3", "gpt-5.3-codex", "qwen3.8", "zen5.8", "kimi-k2.6"}
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for _, e := range efforts {
+				d := Effort(e)
+				for _, m := range models {
+					_ = d.Fields(Of(m))
+				}
+			}
+		}()
+	}
+	wg.Wait()
 }
