@@ -43,19 +43,19 @@ func TestConstructors(t *testing.T) {
 
 func TestOf(t *testing.T) {
 	cases := map[string]Vocab{
-		"glm-5.2":            GLM,
-		"deepseek-v4-pro":    GLM,
-		"deepseek-4-flash":   GLM,
-		"minimax-m2.5":       GLM,
-		"llama3.3-70b":       GLM,
-		"qwen3.5-397b-a17b":  Qwen,
-		"alibaba-qwen3-32b":  Qwen,
-		"zen5.8":             Zen,
-		"zen5-flash":         Zen,
-		"kimi-k2.6":          Kimi,
-		"gpt-5.3-codex":      OpenAI,
-		"o3-mini":            OpenAI,
-		"something-unknown":  GLM,
+		"glm-5.2":           GLM,
+		"deepseek-v4-pro":   GLM,
+		"deepseek-4-flash":  GLM,
+		"minimax-m2.5":      GLM,
+		"llama3.3-70b":      GLM,
+		"qwen3.5-397b-a17b": Qwen,
+		"alibaba-qwen3-32b": Qwen,
+		"zen5.8":            Zen,
+		"zen5-flash":        Zen,
+		"kimi-k2.6":         Kimi,
+		"gpt-5.3-codex":     OpenAI,
+		"o3-mini":           OpenAI,
+		"something-unknown": GLM,
 	}
 	for id, want := range cases {
 		if got := Of(id); got != want {
